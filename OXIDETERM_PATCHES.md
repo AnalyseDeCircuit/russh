@@ -7,9 +7,9 @@ secret-handling patch listed below.
 
 ## Exact Upstream Baseline
 
-The current fork is based on russh `0.65.0`, upstream commit
-`183a22e8f8f490fa09b6eb7bd044ef99d8c4414f`. The same commit is recorded in
-`.cargo_vcs_info.json`. The baseline is the published crates.io 0.65.0 package.
+The current fork is based on russh `0.65.4`, upstream commit
+`4977b1afba8802137ac93f3e2c8bf916c35f437c`. The same commit is recorded in
+`.cargo_vcs_info.json`. The baseline is the published crates.io 0.65.4 package.
 
 Do not use a nearby tag, crates.io archive, or current upstream `main` as the
 comparison base. Before upgrading, diff this directory against that exact
