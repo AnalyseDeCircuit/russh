@@ -362,6 +362,8 @@ impl ClientKex {
                     return Err(Error::WrongServerSig);
                 }
 
+                check_server_host_key_length(&server_host_key)?;
+
                 if let Err(e) =
                     signature::Verifier::verify(&server_host_key, hash.as_ref(), &signature)
                 {
@@ -588,6 +590,36 @@ fn compute_keys(
     })
 }
 
+pub(crate) fn check_server_host_key_length(server_host_key: &PublicKey) -> Result<(), Error> {
+    #[cfg(feature = "rsa")]
+    if let ssh_key::public::KeyData::Rsa(rsa_key) = server_host_key.key_data() {
+        // Compute exact modulus bit width (matching rsa::PublicKey::new's
+        // bit_width_vartime check rather than ssh_key's byte-aligned key_size)
+        // so undersized/oversized RSA keys report an explicit key-length error
+        // instead of being collapsed into Error::WrongServerSig.
+        let bits = rsa_key
+            .n()
+            .as_positive_bytes()
+            .and_then(|bytes| {
+                let (&first, rest) = bytes.split_first()?;
+                Some((u8::BITS as usize - first.leading_zeros() as usize) + rest.len() * 8)
+            })
+            .unwrap_or(0);
+        let min_bits = rsa::PublicKey::MIN_SIZE;
+        let max_bits = rsa::PublicKey::MAX_SIZE;
+        if bits < min_bits || bits > max_bits {
+            return Err(Error::InvalidServerKeyLength {
+                bits,
+                min_bits,
+                max_bits,
+            });
+        }
+    }
+    #[cfg(not(feature = "rsa"))]
+    let _ = server_host_key;
+    Ok(())
+}
+
 #[cfg(test)]
 mod negotiated_host_key_algorithm_tests {
     use ssh_key::{Algorithm, HashAlg, PrivateKey, Signature};
@@ -658,5 +690,73 @@ mod negotiated_host_key_algorithm_tests {
             key.public_key(),
             &sign(Some(HashAlg::Sha512))
         ));
+    }
+
+    #[cfg(feature = "rsa")]
+    #[test]
+    fn rejects_undersized_rsa_host_keys_with_invalid_key_length() {
+        use ssh_key::{Mpint, PublicKey, public::RsaPublicKey};
+
+        // Exact 1000-bit modulus (125 bytes starting with 0xBD, matching Huawei VRP S5720).
+        let mut n_1000 = vec![0x55u8; 125];
+        n_1000[0] = 0xBD;
+        n_1000[124] |= 1;
+        let key_1000 = PublicKey::new(
+            ssh_key::public::KeyData::Rsa(
+                RsaPublicKey::new(
+                    Mpint::from_positive_bytes(&[0x01, 0x00, 0x01]),
+                    Mpint::from_positive_bytes(&n_1000),
+                )
+                .unwrap(),
+            ),
+            "",
+        );
+        assert!(matches!(
+            super::check_server_host_key_length(&key_1000),
+            Err(crate::Error::InvalidServerKeyLength {
+                bits: 1000,
+                min_bits: 1024,
+                max_bits: 8192,
+            })
+        ));
+
+        // 1023-bit modulus (128 bytes starting with 0x7F): byte-aligned key_size()
+        // would report 1024, while exact bit width is 1023 and rejected by rsa::PublicKey::new.
+        let mut n_1023 = vec![0xFFu8; 128];
+        n_1023[0] = 0x7F;
+        let key_1023 = PublicKey::new(
+            ssh_key::public::KeyData::Rsa(
+                RsaPublicKey::new(
+                    Mpint::from_positive_bytes(&[0x01, 0x00, 0x01]),
+                    Mpint::from_positive_bytes(&n_1023),
+                )
+                .unwrap(),
+            ),
+            "",
+        );
+        assert!(matches!(
+            super::check_server_host_key_length(&key_1023),
+            Err(crate::Error::InvalidServerKeyLength {
+                bits: 1023,
+                min_bits: 1024,
+                max_bits: 8192,
+            })
+        ));
+
+        // 1024-bit modulus (128 bytes starting with 0x80) is accepted.
+        let mut n_1024 = vec![0x00u8; 128];
+        n_1024[0] = 0x80;
+        n_1024[127] = 1;
+        let key_1024 = PublicKey::new(
+            ssh_key::public::KeyData::Rsa(
+                RsaPublicKey::new(
+                    Mpint::from_positive_bytes(&[0x01, 0x00, 0x01]),
+                    Mpint::from_positive_bytes(&n_1024),
+                )
+                .unwrap(),
+            ),
+            "",
+        );
+        assert!(super::check_server_host_key_length(&key_1024).is_ok());
     }
 }

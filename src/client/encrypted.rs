@@ -62,6 +62,7 @@ fn verify_hostkeys_proof(
         "hostkeys-prove-00@openssh.com".encode(&mut signed)?;
         session_id.encode(&mut signed)?;
         key.to_bytes()?.encode(&mut signed)?;
+        super::kex::check_server_host_key_length(key)?;
         signature::Verifier::verify(key, &signed, &signature)
             .map_err(|_| crate::Error::WrongServerSig)?;
     }

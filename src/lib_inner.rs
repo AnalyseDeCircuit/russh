@@ -144,6 +144,16 @@ pub enum Error {
     #[error("Wrong server signature")]
     WrongServerSig,
 
+    /// The server presented an RSA host key outside the supported bit-length range.
+    #[error(
+        "Unsupported server RSA host key length ({bits} bits; supported range is {min_bits}..={max_bits} bits)"
+    )]
+    InvalidServerKeyLength {
+        bits: usize,
+        min_bits: usize,
+        max_bits: usize,
+    },
+
     /// Excessive packet size.
     #[error("Bad packet size: {0}")]
     PacketSize(usize),
