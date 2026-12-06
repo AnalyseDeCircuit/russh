@@ -305,6 +305,7 @@ impl Preferred {
         ..Preferred::DEFAULT
     };
 
+    #[allow(unused_mut)]
     pub fn legacy_compatibility() -> Preferred {
         let mut kex = SAFE_KEX_ORDER.to_vec();
         // Legacy algorithms are appended so modern servers still negotiate the

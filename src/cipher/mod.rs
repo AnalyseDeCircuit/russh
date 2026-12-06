@@ -18,7 +18,7 @@ use std::borrow::Borrow;
 use std::collections::HashMap;
 use std::convert::TryFrom;
 use std::fmt::Debug;
-#[cfg(any(feature = "cipher-aes-ctr", feature = "cipher-aes-cbc"))]
+#[cfg(any(feature = "cipher-aes-ctr", feature = "cipher-aes-cbc", feature = "guomi"))]
 use std::marker::PhantomData;
 use std::num::Wrapping;
 use std::sync::LazyLock;
@@ -27,10 +27,10 @@ use std::sync::LazyLock;
 use aes::{Aes128, Aes192, Aes256};
 #[cfg(all(feature = "cipher-aes-gcm", feature = "aws-lc-rs"))]
 use aws_lc_rs::aead::{AES_128_GCM as ALGORITHM_AES_128_GCM, AES_256_GCM as ALGORITHM_AES_256_GCM};
-#[cfg(feature = "cipher-aes-ctr")]
+#[cfg(any(feature = "cipher-aes-ctr", feature = "guomi"))]
 use block::CtrWrapper;
 use byteorder::{BigEndian, ByteOrder};
-#[cfg(feature = "cipher-aes-ctr")]
+#[cfg(any(feature = "cipher-aes-ctr", feature = "guomi"))]
 use ctr::Ctr128BE;
 use delegate::delegate;
 use log::trace;
@@ -39,22 +39,22 @@ use ring::aead::{AES_128_GCM as ALGORITHM_AES_128_GCM, AES_256_GCM as ALGORITHM_
 use ssh_encoding::Encode;
 use tokio::io::{AsyncRead, AsyncReadExt};
 
-#[cfg(feature = "cipher-aes-cbc")]
+#[cfg(any(feature = "cipher-aes-cbc", feature = "guomi"))]
 use self::cbc::CbcWrapper;
 use crate::Error;
 use crate::mac::MacAlgorithm;
 use crate::sshbuffer::SSHBuffer;
 
-#[cfg(any(feature = "cipher-aes-ctr", feature = "cipher-aes-cbc"))]
+#[cfg(any(feature = "cipher-aes-ctr", feature = "cipher-aes-cbc", feature = "guomi"))]
 pub(crate) mod block;
-#[cfg(feature = "cipher-aes-cbc")]
+#[cfg(any(feature = "cipher-aes-cbc", feature = "guomi"))]
 pub(crate) mod cbc;
 pub(crate) mod chacha20poly1305;
 pub(crate) mod clear;
 #[cfg(feature = "cipher-aes-gcm")]
 pub(crate) mod gcm;
 
-#[cfg(any(feature = "cipher-aes-ctr", feature = "cipher-aes-cbc"))]
+#[cfg(any(feature = "cipher-aes-ctr", feature = "cipher-aes-cbc", feature = "guomi"))]
 use block::SshBlockCipher;
 use chacha20poly1305::SshChacha20Poly1305Cipher;
 use clear::Clear;

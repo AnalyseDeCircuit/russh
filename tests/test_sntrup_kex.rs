@@ -1,4 +1,5 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+#![cfg(feature = "kex-sntrup")]
 
 //! Integration tests for sntrup761 hybrid key exchange.
 

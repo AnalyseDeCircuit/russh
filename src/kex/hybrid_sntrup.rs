@@ -62,10 +62,10 @@ impl Sntrup761X25519Kex {
         hasher.update(k_pq.as_ref());
         hasher.update(&k_cl[..]);
 
-        let digest = hasher.finalize();
-        let mut combined = [0u8; 64];
-        combined.copy_from_slice(&digest);
-        self.combined = Some(Zeroizing::new(combined));
+        let digest = Zeroizing::new(hasher.finalize());
+        let mut combined = Zeroizing::new([0u8; 64]);
+        combined.copy_from_slice(digest.as_ref());
+        self.combined = Some(combined);
         Ok(())
     }
 

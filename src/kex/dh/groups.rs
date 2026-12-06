@@ -1,4 +1,7 @@
+#[cfg(feature = "kex-dh")]
 use std::fmt::{self, Debug};
+#[cfg(not(feature = "kex-dh"))]
+use std::fmt::Debug;
 use std::ops::Deref;
 
 use hex_literal::hex;

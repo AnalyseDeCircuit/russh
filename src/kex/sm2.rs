@@ -5,9 +5,7 @@ use std::ops::Deref;
 
 use byteorder::{BigEndian, ByteOrder};
 use digest::Digest;
-use elliptic_curve::{Generate, Group};
-use elliptic_curve::ops::Reduce;
-use elliptic_curve::sec1::ToSec1Point;
+use sm2::elliptic_curve::{Generate, Group, ops::Reduce, sec1::ToSec1Point};
 use log::debug;
 use sm2::{FieldBytes, ProjectivePoint, PublicKey, Scalar, SecretKey, U256};
 use sm3::Sm3;

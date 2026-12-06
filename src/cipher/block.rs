@@ -14,9 +14,9 @@
 use std::convert::TryInto;
 use std::marker::PhantomData;
 
-#[cfg(feature = "cipher-aes-ctr")]
-use aes::cipher::{InOutBuf, StreamCipherError, StreamCipherSeek};
-use aes::cipher::{Iv, IvSizeUser, Key, KeyIvInit, KeySizeUser, StreamCipher};
+#[cfg(any(feature = "cipher-aes-ctr", feature = "guomi"))]
+use cipher::{StreamCipherError, StreamCipherSeek, inout::InOutBuf};
+use cipher::{Iv, IvSizeUser, Key, KeyIvInit, KeySizeUser, StreamCipher};
 #[allow(deprecated)]
 use rand_core::Rng;
 
@@ -34,7 +34,7 @@ fn new_cipher_from_slices<C: KeyIvInit>(k: &[u8], n: &[u8]) -> C {
 }
 
 /// Cloneable wrapper for `Ctr128BE<>`
-#[cfg(feature = "cipher-aes-ctr")]
+#[cfg(any(feature = "cipher-aes-ctr", feature = "guomi"))]
 pub struct CtrWrapper<C>
 where
     C: KeyIvInit,
@@ -44,7 +44,7 @@ where
     pos: u64,
 }
 
-#[cfg(feature = "cipher-aes-ctr")]
+#[cfg(any(feature = "cipher-aes-ctr", feature = "guomi"))]
 impl<C: KeyIvInit> Clone for CtrWrapper<C> {
     fn clone(&self) -> Self {
         Self {
@@ -55,17 +55,17 @@ impl<C: KeyIvInit> Clone for CtrWrapper<C> {
     }
 }
 
-#[cfg(feature = "cipher-aes-ctr")]
+#[cfg(any(feature = "cipher-aes-ctr", feature = "guomi"))]
 impl<C: KeyIvInit> KeySizeUser for CtrWrapper<C> {
     type KeySize = <C as KeySizeUser>::KeySize;
 }
 
-#[cfg(feature = "cipher-aes-ctr")]
+#[cfg(any(feature = "cipher-aes-ctr", feature = "guomi"))]
 impl<C: KeyIvInit> IvSizeUser for CtrWrapper<C> {
     type IvSize = <C as IvSizeUser>::IvSize;
 }
 
-#[cfg(feature = "cipher-aes-ctr")]
+#[cfg(any(feature = "cipher-aes-ctr", feature = "guomi"))]
 impl<C: KeyIvInit> KeyIvInit for CtrWrapper<C> {
     fn new(key: &Key<Self>, iv: &Iv<Self>) -> Self {
         Self {
@@ -76,7 +76,7 @@ impl<C: KeyIvInit> KeyIvInit for CtrWrapper<C> {
     }
 }
 
-#[cfg(feature = "cipher-aes-ctr")]
+#[cfg(any(feature = "cipher-aes-ctr", feature = "guomi"))]
 impl<C: KeyIvInit + StreamCipher + StreamCipherSeek> StreamCipher for CtrWrapper<C> {
     fn check_remaining(&self, _data_len: usize) -> Result<(), StreamCipherError> {
         Ok(())

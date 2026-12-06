@@ -1,6 +1,6 @@
 use std::io::Write;
 
-#[cfg(all(feature = "key-rsa", feature = "key-encryption"))]
+#[cfg(feature = "key-encryption")]
 use data_encoding::HEXLOWER_PERMISSIVE;
 use data_encoding::BASE64_MIME;
 use ssh_key::PrivateKey;
@@ -15,17 +15,17 @@ mod tests;
 
 pub use self::openssh::*;
 
-#[cfg(all(feature = "key-rsa", feature = "key-encryption"))]
+#[cfg(feature = "key-encryption")]
 pub mod pkcs5;
-#[cfg(all(feature = "key-rsa", feature = "key-encryption"))]
+#[cfg(feature = "key-encryption")]
 pub use self::pkcs5::*;
 
 pub mod pkcs8;
 
-#[cfg(all(feature = "key-rsa", feature = "key-encryption"))]
+#[cfg(feature = "key-encryption")]
 const AES_128_CBC: &str = "DEK-Info: AES-128-CBC,";
 
-#[cfg(all(feature = "key-rsa", feature = "key-encryption"))]
+#[cfg(feature = "key-encryption")]
 #[derive(Clone, Copy, Debug)]
 /// AES encryption key.
 pub enum Encryption {
@@ -55,6 +55,7 @@ pub fn decode_secret_key(secret: &str, password: Option<&str>) -> Result<Private
         return Err(Error::CouldNotReadKey);
     }
     let mut format = None;
+    #[cfg(feature = "key-encryption")]
     let mut legacy_encryption = None;
     let secret = {
         let mut started = false;
@@ -113,6 +114,7 @@ pub fn decode_secret_key(secret: &str, password: Option<&str>) -> Result<Private
     };
 
     let secret = BASE64_MIME.decode(secret.as_bytes())?;
+    #[cfg(feature = "key-encryption")]
     if let Some(enc) = legacy_encryption {
         if matches!(format, Some(Format::Sec1)) {
             let decrypted = pkcs5::decrypt_legacy_pem(&secret, password, enc)?;

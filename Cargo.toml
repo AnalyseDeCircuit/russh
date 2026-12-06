@@ -245,3 +245,6 @@ tokio-stream = { version = "0.1.3", features = ["net", "sync"] }
 [target.'cfg(not(target_os = "windows"))'.dev-dependencies]
 tokio-fd = "0.3"
 termion = "4"
+
+[patch.crates-io]
+ssh-key = { git = "https://github.com/AnalyseDeCircuit/SSH", rev = "b75c7a5de65e6a974af7cf06980266fce9d494b9" }

@@ -6,7 +6,7 @@ use p256::NistP256;
 use p384::NistP384;
 #[cfg(feature = "key-ecdsa")]
 use p521::NistP521;
-#[cfg(feature = "key-ecdsa")]
+#[cfg(any(feature = "key-ecdsa", feature = "guomi"))]
 use pkcs8::AssociatedOid;
 use pkcs8::{EncodePrivateKey, PrivateKeyInfoRef, SecretDocument};
 #[cfg(feature = "key-ecdsa")]
@@ -42,7 +42,7 @@ pub fn decode_pkcs8(
         doc
     };
 
-    #[cfg(feature = "key-ecdsa")]
+    #[cfg(any(feature = "key-ecdsa", feature = "guomi"))]
     if let Ok(key) = doc.decode_msg::<sec1::EcPrivateKey>() {
         // X9.62 EC private key
         let Some(curve) = key.parameters.and_then(|x| x.named_curve()) else {
@@ -53,8 +53,13 @@ pub fn decode_pkcs8(
             let private = sm2::SecretKey::try_from(key)?;
             return Ok(KeypairData::Sm2(private.try_into()?).try_into()?);
         }
-        let kp = ec_key_data_into_keypair(curve, key)?;
-        return Ok(PrivateKey::new(KeypairData::Ecdsa(kp), "")?);
+        #[cfg(feature = "key-ecdsa")]
+        {
+            let kp = ec_key_data_into_keypair(curve, key)?;
+            return Ok(PrivateKey::new(KeypairData::Ecdsa(kp), "")?);
+        }
+        #[cfg(not(feature = "key-ecdsa"))]
+        return Err(Error::UnknownAlgorithm(curve));
     }
 
     // SEC1 key with full domain parameters (not a named curve OID)

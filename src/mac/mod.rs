@@ -15,50 +15,50 @@
 //! This module exports cipher names for use with [Preferred].
 use std::collections::HashMap;
 use std::convert::TryFrom;
-#[cfg(any(feature = "cipher-aes-ctr", feature = "cipher-aes-cbc"))]
+#[cfg(any(feature = "cipher-aes-ctr", feature = "cipher-aes-cbc", feature = "guomi"))]
 use std::marker::PhantomData;
 use std::sync::LazyLock;
 
 use delegate::delegate;
-#[cfg(any(feature = "cipher-aes-ctr", feature = "cipher-aes-cbc"))]
+#[cfg(any(feature = "cipher-aes-ctr", feature = "cipher-aes-cbc", feature = "guomi"))]
 use hmac::Hmac;
-#[cfg(all(feature = "hash-sha1", any(feature = "cipher-aes-ctr", feature = "cipher-aes-cbc")))]
+#[cfg(all(feature = "hash-sha1", any(feature = "cipher-aes-ctr", feature = "cipher-aes-cbc", feature = "guomi")))]
 use sha1::Sha1;
-#[cfg(any(feature = "cipher-aes-ctr", feature = "cipher-aes-cbc"))]
+#[cfg(any(feature = "cipher-aes-ctr", feature = "cipher-aes-cbc", feature = "guomi"))]
 use sha2::{Sha256, Sha512};
 use ssh_encoding::Encode;
 
-#[cfg(any(feature = "cipher-aes-ctr", feature = "cipher-aes-cbc"))]
+#[cfg(any(feature = "cipher-aes-ctr", feature = "cipher-aes-cbc", feature = "guomi"))]
 use self::crypto::CryptoMacAlgorithm;
-#[cfg(any(feature = "cipher-aes-ctr", feature = "cipher-aes-cbc"))]
+#[cfg(any(feature = "cipher-aes-ctr", feature = "cipher-aes-cbc", feature = "guomi"))]
 use self::crypto_etm::CryptoEtmMacAlgorithm;
-#[cfg(any(feature = "cipher-aes-ctr", feature = "cipher-aes-cbc"))]
+#[cfg(any(feature = "cipher-aes-ctr", feature = "cipher-aes-cbc", feature = "guomi"))]
 use self::none::NoMacAlgorithm;
 
-#[cfg(any(feature = "cipher-aes-ctr", feature = "cipher-aes-cbc"))]
+#[cfg(any(feature = "cipher-aes-ctr", feature = "cipher-aes-cbc", feature = "guomi"))]
 mod crypto;
-#[cfg(any(feature = "cipher-aes-ctr", feature = "cipher-aes-cbc"))]
+#[cfg(any(feature = "cipher-aes-ctr", feature = "cipher-aes-cbc", feature = "guomi"))]
 mod crypto_etm;
-#[cfg(any(feature = "cipher-aes-ctr", feature = "cipher-aes-cbc"))]
+#[cfg(any(feature = "cipher-aes-ctr", feature = "cipher-aes-cbc", feature = "guomi"))]
 mod none;
 
 pub(crate) trait MacAlgorithm {
     fn key_len(&self) -> usize;
-    #[cfg(any(feature = "cipher-aes-ctr", feature = "cipher-aes-cbc"))]
+    #[cfg(any(feature = "cipher-aes-ctr", feature = "cipher-aes-cbc", feature = "guomi"))]
     fn make_mac(&self, key: &[u8]) -> Box<dyn Mac + Send>;
 }
 
-#[cfg(not(any(feature = "cipher-aes-ctr", feature = "cipher-aes-cbc")))]
+#[cfg(not(any(feature = "cipher-aes-ctr", feature = "cipher-aes-cbc", feature = "guomi")))]
 pub(crate) struct KeyLenOnlyMac(usize);
 
-#[cfg(not(any(feature = "cipher-aes-ctr", feature = "cipher-aes-cbc")))]
+#[cfg(not(any(feature = "cipher-aes-ctr", feature = "cipher-aes-cbc", feature = "guomi")))]
 impl MacAlgorithm for KeyLenOnlyMac {
     fn key_len(&self) -> usize {
         self.0
     }
 }
 
-#[cfg(any(feature = "cipher-aes-ctr", feature = "cipher-aes-cbc"))]
+#[cfg(any(feature = "cipher-aes-ctr", feature = "cipher-aes-cbc", feature = "guomi"))]
 pub(crate) trait Mac {
     fn mac_len(&self) -> usize;
     fn is_etm(&self) -> bool {
@@ -113,39 +113,39 @@ pub const HMAC_SM3: Name = Name("hmac-sm3");
 #[cfg(feature = "guomi")]
 pub const HMAC_SM3_ETM: Name = Name("hmac-sm3-etm@openssh.com");
 
-#[cfg(any(feature = "cipher-aes-ctr", feature = "cipher-aes-cbc"))]
+#[cfg(any(feature = "cipher-aes-ctr", feature = "cipher-aes-cbc", feature = "guomi"))]
 pub(crate) static _NONE: NoMacAlgorithm = NoMacAlgorithm {};
-#[cfg(not(any(feature = "cipher-aes-ctr", feature = "cipher-aes-cbc")))]
+#[cfg(not(any(feature = "cipher-aes-ctr", feature = "cipher-aes-cbc", feature = "guomi")))]
 pub(crate) static _NONE: KeyLenOnlyMac = KeyLenOnlyMac(0);
-#[cfg(all(feature = "hash-sha1", any(feature = "cipher-aes-ctr", feature = "cipher-aes-cbc")))]
+#[cfg(all(feature = "hash-sha1", any(feature = "cipher-aes-ctr", feature = "cipher-aes-cbc", feature = "guomi")))]
 pub(crate) static _HMAC_SHA1: CryptoMacAlgorithm<Hmac<Sha1>, 20> =
     CryptoMacAlgorithm(PhantomData);
-#[cfg(all(feature = "hash-sha1", not(any(feature = "cipher-aes-ctr", feature = "cipher-aes-cbc"))))]
+#[cfg(all(feature = "hash-sha1", not(any(feature = "cipher-aes-ctr", feature = "cipher-aes-cbc", feature = "guomi"))))]
 pub(crate) static _HMAC_SHA1: KeyLenOnlyMac = KeyLenOnlyMac(20);
-#[cfg(any(feature = "cipher-aes-ctr", feature = "cipher-aes-cbc"))]
+#[cfg(any(feature = "cipher-aes-ctr", feature = "cipher-aes-cbc", feature = "guomi"))]
 pub(crate) static _HMAC_SHA256: CryptoMacAlgorithm<Hmac<Sha256>, 32> =
     CryptoMacAlgorithm(PhantomData);
-#[cfg(not(any(feature = "cipher-aes-ctr", feature = "cipher-aes-cbc")))]
+#[cfg(not(any(feature = "cipher-aes-ctr", feature = "cipher-aes-cbc", feature = "guomi")))]
 pub(crate) static _HMAC_SHA256: KeyLenOnlyMac = KeyLenOnlyMac(32);
-#[cfg(any(feature = "cipher-aes-ctr", feature = "cipher-aes-cbc"))]
+#[cfg(any(feature = "cipher-aes-ctr", feature = "cipher-aes-cbc", feature = "guomi"))]
 pub(crate) static _HMAC_SHA512: CryptoMacAlgorithm<Hmac<Sha512>, 64> =
     CryptoMacAlgorithm(PhantomData);
-#[cfg(not(any(feature = "cipher-aes-ctr", feature = "cipher-aes-cbc")))]
+#[cfg(not(any(feature = "cipher-aes-ctr", feature = "cipher-aes-cbc", feature = "guomi")))]
 pub(crate) static _HMAC_SHA512: KeyLenOnlyMac = KeyLenOnlyMac(64);
-#[cfg(all(feature = "hash-sha1", any(feature = "cipher-aes-ctr", feature = "cipher-aes-cbc")))]
+#[cfg(all(feature = "hash-sha1", any(feature = "cipher-aes-ctr", feature = "cipher-aes-cbc", feature = "guomi")))]
 pub(crate) static _HMAC_SHA1_ETM: CryptoEtmMacAlgorithm<Hmac<Sha1>, 20> =
     CryptoEtmMacAlgorithm(PhantomData);
-#[cfg(all(feature = "hash-sha1", not(any(feature = "cipher-aes-ctr", feature = "cipher-aes-cbc"))))]
+#[cfg(all(feature = "hash-sha1", not(any(feature = "cipher-aes-ctr", feature = "cipher-aes-cbc", feature = "guomi"))))]
 pub(crate) static _HMAC_SHA1_ETM: KeyLenOnlyMac = KeyLenOnlyMac(20);
-#[cfg(any(feature = "cipher-aes-ctr", feature = "cipher-aes-cbc"))]
+#[cfg(any(feature = "cipher-aes-ctr", feature = "cipher-aes-cbc", feature = "guomi"))]
 pub(crate) static _HMAC_SHA256_ETM: CryptoEtmMacAlgorithm<Hmac<Sha256>, 32> =
     CryptoEtmMacAlgorithm(PhantomData);
-#[cfg(not(any(feature = "cipher-aes-ctr", feature = "cipher-aes-cbc")))]
+#[cfg(not(any(feature = "cipher-aes-ctr", feature = "cipher-aes-cbc", feature = "guomi")))]
 pub(crate) static _HMAC_SHA256_ETM: KeyLenOnlyMac = KeyLenOnlyMac(32);
-#[cfg(any(feature = "cipher-aes-ctr", feature = "cipher-aes-cbc"))]
+#[cfg(any(feature = "cipher-aes-ctr", feature = "cipher-aes-cbc", feature = "guomi"))]
 pub(crate) static _HMAC_SHA512_ETM: CryptoEtmMacAlgorithm<Hmac<Sha512>, 64> =
     CryptoEtmMacAlgorithm(PhantomData);
-#[cfg(not(any(feature = "cipher-aes-ctr", feature = "cipher-aes-cbc")))]
+#[cfg(not(any(feature = "cipher-aes-ctr", feature = "cipher-aes-cbc", feature = "guomi")))]
 pub(crate) static _HMAC_SHA512_ETM: KeyLenOnlyMac = KeyLenOnlyMac(64);
 #[cfg(feature = "guomi")]
 pub(crate) static _HMAC_SM3: CryptoMacAlgorithm<Hmac<sm3::Sm3>, 32> =
