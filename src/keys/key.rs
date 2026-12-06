@@ -146,6 +146,8 @@ pub const ALL_KEY_TYPES: &[Algorithm] = &[
     },
     Algorithm::SkEcdsaSha2NistP256,
     Algorithm::SkEd25519,
+    #[cfg(feature = "guomi")]
+    Algorithm::Sm2,
 ];
 
 #[cfg(test)]

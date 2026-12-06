@@ -21,6 +21,8 @@ mod ecdh_nistp;
 mod hybrid_mlkem;
 mod hybrid_sntrup761;
 mod none;
+#[cfg(feature = "guomi")]
+mod sm2;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::convert::TryFrom;
@@ -149,6 +151,8 @@ pub(crate) enum KexAlgorithm {
     EcdhNistP521Kex(ecdh_nistp::EcdhNistPKex<NistP521, Sha512>),
     MlKem768X25519Kex(hybrid_mlkem::MlKem768X25519Kex),
     Sntrup761X25519Kex(hybrid_sntrup761::Sntrup761X25519Kex),
+    #[cfg(feature = "guomi")]
+    Sm2Sm3Kex(sm2::Sm2Sm3Kex),
     None(none::NoneKexAlgorithm),
 }
 
@@ -277,6 +281,9 @@ pub const ECDH_SHA2_NISTP256: Name = Name("ecdh-sha2-nistp256");
 pub const ECDH_SHA2_NISTP384: Name = Name("ecdh-sha2-nistp384");
 /// `ecdh-sha2-nistp521`
 pub const ECDH_SHA2_NISTP521: Name = Name("ecdh-sha2-nistp521");
+/// `sm2-sm3`
+#[cfg(feature = "guomi")]
+pub const SM2_SM3: Name = Name("sm2-sm3");
 /// `none`
 pub const NONE: Name = Name("none");
 /// `ext-info-c`
@@ -303,6 +310,8 @@ const _ECDH_SHA2_NISTP384: EcdhNistP384KexType = EcdhNistP384KexType {};
 const _ECDH_SHA2_NISTP521: EcdhNistP521KexType = EcdhNistP521KexType {};
 const _MLKEM768X25519_SHA256: MlKem768X25519KexType = MlKem768X25519KexType {};
 const _SNTRUP761X25519_SHA512: Sntrup761X25519KexType = Sntrup761X25519KexType {};
+#[cfg(feature = "guomi")]
+const _SM2_SM3: sm2::Sm2Sm3KexType = sm2::Sm2Sm3KexType {};
 const _NONE: none::NoneKexType = none::NoneKexType {};
 
 pub const ALL_KEX_ALGORITHMS: &[&Name] = &[
@@ -323,6 +332,8 @@ pub const ALL_KEX_ALGORITHMS: &[&Name] = &[
     &ECDH_SHA2_NISTP256,
     &ECDH_SHA2_NISTP384,
     &ECDH_SHA2_NISTP521,
+    #[cfg(feature = "guomi")]
+    &SM2_SM3,
     &NONE,
 ];
 
@@ -349,6 +360,8 @@ pub(crate) static KEXES: LazyLock<HashMap<&'static Name, &(dyn KexType + Send + 
         h.insert(&ECDH_SHA2_NISTP256, &_ECDH_SHA2_NISTP256);
         h.insert(&ECDH_SHA2_NISTP384, &_ECDH_SHA2_NISTP384);
         h.insert(&ECDH_SHA2_NISTP521, &_ECDH_SHA2_NISTP521);
+        #[cfg(feature = "guomi")]
+        h.insert(&SM2_SM3, &_SM2_SM3);
         h.insert(&NONE, &_NONE);
         assert_eq!(ALL_KEX_ALGORITHMS.len(), h.len());
         h

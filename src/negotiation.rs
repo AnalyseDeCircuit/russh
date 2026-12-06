@@ -283,6 +283,18 @@ impl Preferred {
 mod vendor_tests {
     use super::*;
 
+    #[cfg(feature = "guomi")]
+    #[test]
+    fn guomi_algorithms_are_opt_in() {
+        let preferred = Preferred::DEFAULT;
+        assert!(!preferred.key.contains(&Algorithm::Sm2));
+        assert!(!preferred.kex.contains(&kex::SM2_SM3));
+        assert!(!preferred.cipher.contains(&cipher::SM4_CTR));
+        assert!(!preferred.cipher.contains(&cipher::SM4_CBC));
+        assert!(!preferred.mac.contains(&mac::HMAC_SM3));
+        assert!(!preferred.mac.contains(&mac::HMAC_SM3_ETM));
+    }
+
     #[test]
     fn default_kex_keeps_nistp_compatibility_fallbacks() {
         assert!(Preferred::DEFAULT.kex.contains(&kex::ECDH_SHA2_NISTP256));

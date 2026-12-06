@@ -1,5 +1,6 @@
 use aes::*;
 use ssh_key::PrivateKey;
+use zeroize::Zeroizing;
 
 use super::Encryption;
 use crate::keys::Error;
@@ -11,36 +12,42 @@ pub fn decode_pkcs5(
     password: Option<&str>,
     enc: Encryption,
 ) -> Result<PrivateKey, Error> {
-    use aes::cipher::{block_padding::Pkcs7, BlockModeDecrypt, KeyIvInit};
-
-    if let Some(pass) = password {
-        let sec = match enc {
-            Encryption::Aes128Cbc(ref iv) => {
-                let mut c = md5::Context::new();
-                c.consume(pass.as_bytes());
-                c.consume(&iv[..8]);
-                let md5 = c.finalize();
-
-                #[allow(clippy::unwrap_used)] // AES parameters are static
-                let c = cbc::Decryptor::<Aes128>::new_from_slices(&md5.0, &iv[..]).unwrap();
-                let mut dec = secret.to_vec();
-                c.decrypt_padded::<Pkcs7>(&mut dec)?.to_vec()
-            }
-            Encryption::Aes256Cbc(_) => unimplemented!(),
-        };
-        // TODO: presumably pkcs5 could contain non-RSA keys?
-        #[cfg(feature = "rsa")]
-        {
-            super::decode_rsa_pkcs1_der(&sec).map(Into::into)
-        }
-        #[cfg(not(feature = "rsa"))]
-        {
-            Err(Error::UnsupportedKeyType {
-                key_type_string: "RSA".to_string(),
-                key_type_raw: vec![],
-            })
-        }
-    } else {
-        Err(Error::KeyIsEncrypted)
+    let decrypted = decrypt_legacy_pem(secret, password, enc)?;
+    #[cfg(feature = "rsa")]
+    {
+        super::decode_rsa_pkcs1_der(&decrypted).map(Into::into)
     }
+    #[cfg(not(feature = "rsa"))]
+    {
+        let _ = decrypted;
+        Err(Error::UnsupportedKeyType {
+            key_type_string: "RSA".to_string(),
+            key_type_raw: vec![],
+        })
+    }
+}
+
+pub(super) fn decrypt_legacy_pem(
+    secret: &[u8],
+    password: Option<&str>,
+    enc: Encryption,
+) -> Result<Zeroizing<Vec<u8>>, Error> {
+    use aes::cipher::{BlockModeDecrypt, KeyIvInit, block_padding::Pkcs7};
+
+    let pass = password.ok_or(Error::KeyIsEncrypted)?;
+    let Encryption::Aes128Cbc(iv) = enc else {
+        return Err(Error::InvalidParameters);
+    };
+
+    // OpenSSH uses OpenSSL's traditional PEM key derivation with AES-128-CBC.
+    let mut context = md5::Context::new();
+    context.consume(pass.as_bytes());
+    context.consume(iv.split_at(8).0);
+    let key = Zeroizing::new(context.finalize().0);
+
+    let cipher = cbc::Decryptor::<Aes128>::new((&*key).into(), (&iv).into());
+    let mut decrypted = Zeroizing::new(secret.to_vec());
+    let len = cipher.decrypt_padded::<Pkcs7>(&mut decrypted)?.len();
+    decrypted.truncate(len);
+    Ok(decrypted)
 }

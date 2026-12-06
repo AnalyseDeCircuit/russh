@@ -87,3 +87,149 @@ fn test_ec_malformed_der_returns_error() {
     let result = decode_secret_key("-----BEGIN EC PRIVATE KEY-----\nMIIBaAIBAQQg\n-----END EC PRIVATE KEY-----", None);
     assert!(result.is_err(), "Should fail on truncated key");
 }
+
+#[cfg(feature = "guomi")]
+mod sm2 {
+    use std::sync::Arc;
+
+    use hex_literal::hex;
+    use signature::Verifier;
+    use ssh_encoding::{Decode, Encode};
+    use ssh_key::{LineEnding, PublicKey, Signature, private::KeypairData};
+
+    use super::*;
+    use crate::helpers::sign_with_hash_alg;
+    use crate::keys::key::{PrivateKeyWithHashAlg, parse_public_key};
+
+    // One test-only key exported using OpenSSL 3 in all four PEM forms.
+    const PKCS8: &str = "-----BEGIN PRIVATE KEY-----
+MIGHAgEAMBMGByqGSM49AgEGCCqBHM9VAYItBG0wawIBAQQglN4HwkIs7IKgCBDE
+/ycK0AyNOeX2fIBcTYyGjcAkk/KhRANCAASxUNsIVzaMj2H3NbfoZKpmKq+e1NrV
+p1DnlcwBpbPNUgqxuOULGTBNjTiDd2CUmoI+9ocmhmZAWBDCANVYTnSZ
+-----END PRIVATE KEY-----";
+
+    // PEM_write_bio_ECPrivateKey uses the EC label; OpenSSL 3's CLI uses SM2.
+    const SEC1: &str = "-----BEGIN EC PRIVATE KEY-----
+MHcCAQEEIJTeB8JCLOyCoAgQxP8nCtAMjTnl9nyAXE2Mho3AJJPyoAoGCCqBHM9V
+AYItoUQDQgAEsVDbCFc2jI9h9zW36GSqZiqvntTa1adQ55XMAaWzzVIKsbjlCxkw
+TY04g3dglJqCPvaHJoZmQFgQwgDVWE50mQ==
+-----END EC PRIVATE KEY-----";
+
+    const SEC1_ENCRYPTED: &str = "-----BEGIN EC PRIVATE KEY-----
+Proc-Type: 4,ENCRYPTED
+DEK-Info: AES-128-CBC,4F76F6CD466772953C49C35F209C2407
+
+S3gph3KQ8LfhHkEG4IV04rM2YubExblV+y4veMyqXAPlm8pz4LmwtaDeEo06Necc
+/cBp8RKKqub2gV12IXaq5BAQH3FsoYudnhj+dkUb5StXVoABdYJA3SSYW0NGDzAS
+fmMI19WUF+tWkVzKkPC5O5ouSxPpYe2riAz1XXdxJWM=
+-----END EC PRIVATE KEY-----";
+
+    const PKCS8_ENCRYPTED: &str = "-----BEGIN ENCRYPTED PRIVATE KEY-----
+MIH0MF8GCSqGSIb3DQEFDTBSMDEGCSqGSIb3DQEFDDAkBBDe1eC5/WWXAPnuWN6p
+hLa5AgIIADAMBggqhkiG9w0CCQUAMB0GCWCGSAFlAwQBKgQQu7zGwkmyQcCcGHSF
+phcc4gSBkGOtZHPl7JyKMmvHYejNe9cBX/hnn2AILrog2eRStxJqmlGzot7GKCXQ
+rRNyF04AhIpiJlrFQ35RY03wU1yxed5PJHEvVplY3eW+P5fBy6lKrQJ3HeouETHY
+yFPhaHwmTQnX+WVrB9PwFdXYV9asEcOP6WDh+3Fnx1U64T0CEDpg0qCKE5sf6sJH
+Dhe8xNMo+A==
+-----END ENCRYPTED PRIVATE KEY-----";
+
+    const PASSWORD: &str = "guomi-test";
+    const PUBLIC_BLOB: [u8; 83] = hex!(
+        "00000003736d32 00000003736d32 00000041
+         04b150db0857368c8f61f735b7e864aa662aaf9ed4dad5a750e795cc01a5b3cd52
+         0ab1b8e50b19304d8d38837760949a823ef687268666405810c200d5584e7499"
+    );
+
+    #[test]
+    fn decodes_sec1_and_pkcs8_pem() {
+        let public = parse_public_key(&PUBLIC_BLOB).unwrap();
+        for (pem, pass) in [
+            (SEC1, None),
+            (SEC1_ENCRYPTED, Some(PASSWORD)),
+            (PKCS8, None),
+            (PKCS8_ENCRYPTED, Some(PASSWORD)),
+        ] {
+            let key = decode_secret_key(pem, pass).unwrap();
+            assert_eq!(key.algorithm(), Algorithm::Sm2);
+            assert_eq!(key.public_key(), &public);
+        }
+        for encrypted in [SEC1_ENCRYPTED, PKCS8_ENCRYPTED] {
+            assert!(matches!(
+                decode_secret_key(encrypted, None),
+                Err(crate::keys::Error::KeyIsEncrypted)
+            ));
+            assert!(decode_secret_key(encrypted, Some("wrong password")).is_err());
+        }
+        let openssl_sec1 = SEC1.replace("EC PRIVATE KEY", "SM2 PRIVATE KEY");
+        assert_eq!(
+            decode_secret_key(&openssl_sec1, None).unwrap().public_key(),
+            &public
+        );
+    }
+
+    #[test]
+    fn openssh_keypair_uses_sm2_curve_name_and_positive_mpint() {
+        let key = decode_secret_key(SEC1, None).unwrap();
+        assert_eq!(key.public_key().to_bytes().unwrap(), PUBLIC_BLOB);
+        let mut wire = PUBLIC_BLOB.to_vec();
+        wire.extend(hex!(
+            "00000021 0094de07c2422cec82a00810c4ff270ad00c8d39e5f67c805c4d8c868dc02493f2"
+        ));
+        assert_eq!(key.key_data().encode_vec().unwrap(), wire);
+        assert_eq!(
+            &KeypairData::decode(&mut wire.as_slice()).unwrap(),
+            key.key_data()
+        );
+
+        // Each field is valid by itself, but the scalar no longer matches the public point.
+        *wire.last_mut().unwrap() ^= 1;
+        assert!(KeypairData::decode(&mut wire.as_slice()).is_err());
+    }
+
+    #[test]
+    fn random_openssh_key_round_trips_with_and_without_passphrase() {
+        let mut rng = rand::rng();
+        let key = PrivateKey::random(&mut rng, Algorithm::Sm2).unwrap();
+        let pem = key.to_openssh(LineEnding::LF).unwrap();
+        assert_eq!(decode_secret_key(&pem, None).unwrap(), key);
+
+        let encrypted = key.encrypt(&mut rng, PASSWORD).unwrap();
+        let pem = encrypted.to_openssh(LineEnding::LF).unwrap();
+        assert_eq!(decode_secret_key(&pem, Some(PASSWORD)).unwrap(), key);
+    }
+
+    #[test]
+    fn ssh_signatures_use_der_and_the_openeuler_user_id() {
+        let message = b"openEuler SM2 SSH signature";
+        let key = decode_secret_key(PKCS8, None).unwrap();
+        let public = PublicKey::from_bytes(&PUBLIC_BLOB).unwrap();
+
+        // OpenSSL pkeyutl -sign -rawin -digest sm3 -pkeyopt distid:1234567812345678
+        let openssl_signature = hex!(
+            "00000003736d32 00000046
+             304402207d2bf2a3054b49025a01be93ffae0b3c9465a44781afb8ff6bc9bd198d0d4eaa
+             02200abda90e8b5ac9d5ae7a75eb02c2a0fedfbe24ed971006f257e5f08fe22d1be5"
+        );
+        let signature = Signature::decode(&mut openssl_signature.as_slice()).unwrap();
+        Verifier::verify(&public, message, &signature).unwrap();
+        assert!(Verifier::verify(&public, b"other message", &signature).is_err());
+
+        let key = PrivateKeyWithHashAlg::new(Arc::new(key), None);
+        let wire = sign_with_hash_alg(&key, message).unwrap();
+        let mut reader = wire.as_slice();
+        assert_eq!(Vec::<u8>::decode(&mut reader).unwrap().as_slice(), b"sm2");
+        let der = Vec::<u8>::decode(&mut reader).unwrap();
+        assert!(reader.is_empty());
+        let raw = ::sm2::dsa::Signature::from_der(&der).unwrap();
+        let verifier = ::sm2::dsa::VerifyingKey::from_sec1_bytes(
+            "1234567812345678",
+            &PUBLIC_BLOB[18..],
+        )
+        .unwrap();
+        verifier.verify(message, &raw).unwrap();
+        let signature = Signature::decode(&mut wire.as_slice()).unwrap();
+        Verifier::verify(&public, message, &signature).unwrap();
+        let mpints = hex!("00000001 01 00000001 02");
+        assert!(Signature::new(Algorithm::Sm2, mpints.as_slice()).is_err());
+    }
+}

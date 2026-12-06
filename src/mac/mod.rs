@@ -82,6 +82,12 @@ pub const HMAC_SHA1_ETM: Name = Name("hmac-sha1-etm@openssh.com");
 pub const HMAC_SHA256_ETM: Name = Name("hmac-sha2-256-etm@openssh.com");
 /// `hmac-sha2-512-etm@openssh.com`
 pub const HMAC_SHA512_ETM: Name = Name("hmac-sha2-512-etm@openssh.com");
+/// `hmac-sm3`
+#[cfg(feature = "guomi")]
+pub const HMAC_SM3: Name = Name("hmac-sm3");
+/// `hmac-sm3-etm@openssh.com`
+#[cfg(feature = "guomi")]
+pub const HMAC_SM3_ETM: Name = Name("hmac-sm3-etm@openssh.com");
 
 pub(crate) static _NONE: NoMacAlgorithm = NoMacAlgorithm {};
 pub(crate) static _HMAC_SHA1: CryptoMacAlgorithm<Hmac<Sha1>, 20> =
@@ -96,6 +102,12 @@ pub(crate) static _HMAC_SHA256_ETM: CryptoEtmMacAlgorithm<Hmac<Sha256>, 32> =
     CryptoEtmMacAlgorithm(PhantomData);
 pub(crate) static _HMAC_SHA512_ETM: CryptoEtmMacAlgorithm<Hmac<Sha512>, 64> =
     CryptoEtmMacAlgorithm(PhantomData);
+#[cfg(feature = "guomi")]
+pub(crate) static _HMAC_SM3: CryptoMacAlgorithm<Hmac<sm3::Sm3>, 32> =
+    CryptoMacAlgorithm(PhantomData);
+#[cfg(feature = "guomi")]
+pub(crate) static _HMAC_SM3_ETM: CryptoEtmMacAlgorithm<Hmac<sm3::Sm3>, 32> =
+    CryptoEtmMacAlgorithm(PhantomData);
 
 pub const ALL_MAC_ALGORITHMS: &[&Name] = &[
     &NONE,
@@ -105,6 +117,10 @@ pub const ALL_MAC_ALGORITHMS: &[&Name] = &[
     &HMAC_SHA1_ETM,
     &HMAC_SHA256_ETM,
     &HMAC_SHA512_ETM,
+    #[cfg(feature = "guomi")]
+    &HMAC_SM3,
+    #[cfg(feature = "guomi")]
+    &HMAC_SM3_ETM,
 ];
 
 pub(crate) static MACS: LazyLock<HashMap<&'static Name, &(dyn MacAlgorithm + Send + Sync)>> =
@@ -117,6 +133,11 @@ pub(crate) static MACS: LazyLock<HashMap<&'static Name, &(dyn MacAlgorithm + Sen
         h.insert(&HMAC_SHA1_ETM, &_HMAC_SHA1_ETM);
         h.insert(&HMAC_SHA256_ETM, &_HMAC_SHA256_ETM);
         h.insert(&HMAC_SHA512_ETM, &_HMAC_SHA512_ETM);
+        #[cfg(feature = "guomi")]
+        {
+            h.insert(&HMAC_SM3, &_HMAC_SM3);
+            h.insert(&HMAC_SM3_ETM, &_HMAC_SM3_ETM);
+        }
         assert_eq!(h.len(), ALL_MAC_ALGORITHMS.len());
         h
     });

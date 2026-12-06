@@ -34,7 +34,7 @@ enum Format {
     #[cfg(feature = "rsa")]
     Rsa,
     Openssh,
-    Pkcs5Encrypted(Encryption),
+    Sec1,
     Pkcs8Encrypted,
     Pkcs8,
 }
@@ -46,6 +46,7 @@ pub fn decode_secret_key(secret: &str, password: Option<&str>) -> Result<Private
         return Ok(PrivateKey::from_ppk(secret, password.map(Into::into))?);
     }
     let mut format = None;
+    let mut legacy_encryption = None;
     let secret = {
         let mut started = false;
         let mut sec = String::new();
@@ -64,7 +65,7 @@ pub fn decode_secret_key(secret: &str, password: Option<&str>) -> Result<Private
                     }
                     let mut iv = [0; 16];
                     iv.clone_from_slice(&iv_);
-                    format = Some(Format::Pkcs5Encrypted(Encryption::Aes128Cbc(iv)))
+                    legacy_encryption = Some(Encryption::Aes128Cbc(iv));
                 }
             }
             if l == "-----BEGIN OPENSSH PRIVATE KEY-----" {
@@ -86,23 +87,37 @@ pub fn decode_secret_key(secret: &str, password: Option<&str>) -> Result<Private
             } else if l == "-----BEGIN ENCRYPTED PRIVATE KEY-----" {
                 started = true;
                 format = Some(Format::Pkcs8Encrypted);
-            } else if l == "-----BEGIN PRIVATE KEY-----" || l == "-----BEGIN EC PRIVATE KEY-----" {
+            } else if l == "-----BEGIN PRIVATE KEY-----" {
                 started = true;
                 format = Some(Format::Pkcs8);
+            } else if l == "-----BEGIN EC PRIVATE KEY-----"
+                || (cfg!(feature = "guomi") && l == "-----BEGIN SM2 PRIVATE KEY-----")
+            {
+                started = true;
+                format = Some(Format::Sec1);
             }
         }
         sec
     };
 
     let secret = BASE64_MIME.decode(secret.as_bytes())?;
+    if let Some(enc) = legacy_encryption {
+        if matches!(format, Some(Format::Sec1)) {
+            let decrypted = pkcs5::decrypt_legacy_pem(&secret, password, enc)?;
+            return self::pkcs8::decode_pkcs8(&decrypted, None);
+        }
+        return decode_pkcs5(&secret, password, enc);
+    }
+
     match format {
         Some(Format::Openssh) => decode_openssh(&secret, password),
         #[cfg(feature = "rsa")]
         Some(Format::Rsa) => Ok(decode_rsa_pkcs1_der(&secret)?.into()),
-        Some(Format::Pkcs5Encrypted(enc)) => decode_pkcs5(&secret, password, enc),
-        Some(Format::Pkcs8Encrypted) | Some(Format::Pkcs8) => {
-            self::pkcs8::decode_pkcs8(&secret, password.map(|x| x.as_bytes()))
+        Some(Format::Pkcs8Encrypted) => {
+            let password = password.ok_or(Error::KeyIsEncrypted)?;
+            self::pkcs8::decode_pkcs8(&secret, Some(password.as_bytes()))
         }
+        Some(Format::Sec1 | Format::Pkcs8) => self::pkcs8::decode_pkcs8(&secret, None),
         None => Err(Error::CouldNotReadKey),
     }
 }

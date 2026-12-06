@@ -29,12 +29,17 @@ pub fn decode_pkcs8(
         let Some(curve) = key.parameters.and_then(|x| x.named_curve()) else {
             return Err(Error::CouldNotReadKey);
         };
+        #[cfg(feature = "guomi")]
+        if curve == sm2::Sm2::OID {
+            let private = sm2::SecretKey::try_from(key)?;
+            return Ok(KeypairData::Sm2(private.try_into()?).try_into()?);
+        }
         let kp = ec_key_data_into_keypair(curve, key)?;
         return Ok(PrivateKey::new(KeypairData::Ecdsa(kp), "")?);
     }
 
     // SEC1 key with full domain parameters (not a named curve OID)
-    if let Ok(kp) = explicit_curve_params::decode_sec1_with_full_domain_params(ciphertext) {
+    if let Ok(kp) = explicit_curve_params::decode_sec1_with_full_domain_params(doc.as_bytes()) {
         return Ok(PrivateKey::new(KeypairData::Ecdsa(kp), "")?);
     }
 
@@ -67,10 +72,15 @@ fn pkcs8_pki_into_keypair_data(pki: PrivateKeyInfoRef<'_>) -> Result<KeypairData
                 private: pk,
             }))
         }
-        sec1::ALGORITHM_OID => Ok(KeypairData::Ecdsa(ec_key_data_into_keypair(
-            pki.algorithm.parameters_oid()?,
-            pki,
-        )?)),
+        sec1::ALGORITHM_OID => {
+            let curve = pki.algorithm.parameters_oid()?;
+            #[cfg(feature = "guomi")]
+            if curve == sm2::Sm2::OID {
+                let private = sm2::SecretKey::try_from(pki)?;
+                return Ok(KeypairData::Sm2(private.try_into()?));
+            }
+            Ok(KeypairData::Ecdsa(ec_key_data_into_keypair(curve, pki)?))
+        }
         oid => Err(Error::UnknownAlgorithm(oid)),
     }
 }

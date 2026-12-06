@@ -98,6 +98,12 @@ pub const AES_128_GCM: Name = Name("aes128-gcm@openssh.com");
 pub const AES_256_GCM: Name = Name("aes256-gcm@openssh.com");
 /// `chacha20-poly1305@openssh.com`
 pub const CHACHA20_POLY1305: Name = Name("chacha20-poly1305@openssh.com");
+/// `sm4-ctr`
+#[cfg(feature = "guomi")]
+pub const SM4_CTR: Name = Name("sm4-ctr");
+/// `sm4-cbc`
+#[cfg(feature = "guomi")]
+pub const SM4_CBC: Name = Name("sm4-cbc");
 /// `none`
 pub const NONE: Name = Name("none");
 
@@ -113,6 +119,10 @@ static _AES_128_CBC: SshBlockCipher<CbcWrapper<Aes128>> = SshBlockCipher(Phantom
 static _AES_192_CBC: SshBlockCipher<CbcWrapper<Aes192>> = SshBlockCipher(PhantomData);
 static _AES_256_CBC: SshBlockCipher<CbcWrapper<Aes256>> = SshBlockCipher(PhantomData);
 static _CHACHA20_POLY1305: SshChacha20Poly1305Cipher = SshChacha20Poly1305Cipher {};
+#[cfg(feature = "guomi")]
+static _SM4_CTR: SshBlockCipher<CtrWrapper<Ctr128BE<sm4::Sm4>>> = SshBlockCipher(PhantomData);
+#[cfg(feature = "guomi")]
+static _SM4_CBC: SshBlockCipher<CbcWrapper<sm4::Sm4>> = SshBlockCipher(PhantomData);
 
 pub static ALL_CIPHERS: &[&Name] = &[
     &CLEAR,
@@ -128,6 +138,10 @@ pub static ALL_CIPHERS: &[&Name] = &[
     &AES_192_CBC,
     &AES_256_CBC,
     &CHACHA20_POLY1305,
+    #[cfg(feature = "guomi")]
+    &SM4_CTR,
+    #[cfg(feature = "guomi")]
+    &SM4_CBC,
 ];
 
 pub(crate) static CIPHERS: LazyLock<HashMap<&'static Name, &(dyn Cipher + Send + Sync)>> =
@@ -146,6 +160,11 @@ pub(crate) static CIPHERS: LazyLock<HashMap<&'static Name, &(dyn Cipher + Send +
         h.insert(&AES_192_CBC, &_AES_192_CBC);
         h.insert(&AES_256_CBC, &_AES_256_CBC);
         h.insert(&CHACHA20_POLY1305, &_CHACHA20_POLY1305);
+        #[cfg(feature = "guomi")]
+        {
+            h.insert(&SM4_CTR, &_SM4_CTR);
+            h.insert(&SM4_CBC, &_SM4_CBC);
+        }
         assert_eq!(h.len(), ALL_CIPHERS.len());
         h
     });
