@@ -17,9 +17,8 @@ use std::fmt;
 use std::future::Future;
 use std::ops::Deref;
 use std::str::FromStr;
-use std::sync::Arc;
 
-use ssh_key::{Certificate, HashAlg, PrivateKey};
+use ssh_key::{Certificate, HashAlg};
 use thiserror::Error;
 use tokio::io::{AsyncRead, AsyncWrite};
 use zeroize::Zeroizing;
@@ -319,8 +318,11 @@ pub enum Method {
     PublicKey {
         key: PrivateKeyWithHashAlg,
     },
+    PublicKeyDirect {
+        key: PrivateKeyWithHashAlg,
+    },
     OpenSshCertificate {
-        key: Arc<PrivateKey>,
+        key: PrivateKeyWithHashAlg,
         cert: Certificate,
     },
     FuturePublicKey {
@@ -352,6 +354,11 @@ impl fmt::Debug for Method {
                 .finish(),
             Self::PublicKey { key } => f
                 .debug_struct("PublicKey")
+                .field("algorithm", &key.algorithm())
+                .field("key", &"<redacted>")
+                .finish(),
+            Self::PublicKeyDirect { key } => f
+                .debug_struct("PublicKeyDirect")
                 .field("algorithm", &key.algorithm())
                 .field("key", &"<redacted>")
                 .finish(),

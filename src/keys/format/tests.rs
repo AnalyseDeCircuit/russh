@@ -1,9 +1,15 @@
-use ssh_key::{Algorithm, PrivateKey};
+#[cfg(any(feature = "key-ecdsa", feature = "key-encryption"))]
+use ssh_key::Algorithm;
+#[cfg(feature = "key-encryption")]
+use ssh_key::PrivateKey;
 
+#[cfg(feature = "key-encryption")]
 use crate::keys::pkcs8::{decode_pkcs8, encode_pkcs8_encrypted};
 
+#[cfg(feature = "key-ecdsa")]
 use super::decode_secret_key;
 
+#[cfg(feature = "key-ecdsa")]
 #[test]
 fn test_ec_private_key() {
     let key = r#"-----BEGIN EC PRIVATE KEY-----
@@ -15,6 +21,7 @@ lpQg5vf23Fc9fFrQ9AnQKrb1dgTkoxQ=
     decode_secret_key(key, None).unwrap();
 }
 
+#[cfg(feature = "key-encryption")]
 #[test]
 fn test_pkcs8_roundtrip() {
     let password = b"SomePassword";
@@ -25,6 +32,7 @@ fn test_pkcs8_roundtrip() {
     assert_eq!(decrypted, original_key);
 }
 
+#[cfg(feature = "key-ecdsa")]
 #[test]
 fn test_ec_private_key_with_full_domain_params() {
     // This key uses full EC domain parameters instead of a named curve OID.
@@ -48,6 +56,7 @@ b6KBhA+L9No0qBbsdpwaMewJChyf5AIft0Un3A==\n\
     });
 }
 
+#[cfg(feature = "key-ecdsa")]
 #[test]
 fn test_ec_p521_private_key_with_full_domain_params() {
     // P-521 key with full EC domain parameters (not named curve OID).
@@ -77,6 +86,7 @@ Aak=\n\
     });
 }
 
+#[cfg(feature = "key-ecdsa")]
 #[test]
 fn test_ec_malformed_der_returns_error() {
     // Completely invalid data — not valid SEC1 or PKCS#8
@@ -176,14 +186,14 @@ Dhe8xNMo+A==
             "00000021 0094de07c2422cec82a00810c4ff270ad00c8d39e5f67c805c4d8c868dc02493f2"
         ));
         assert_eq!(key.key_data().encode_vec().unwrap(), wire);
-        assert_eq!(
-            &KeypairData::decode(&mut wire.as_slice()).unwrap(),
-            key.key_data()
-        );
+        let mut decoder = ssh_encoding::Decoder::new(wire.as_slice()).unwrap();
+        assert_eq!(&KeypairData::decode(&mut decoder).unwrap(), key.key_data());
+        decoder.ensure_finished().unwrap();
 
         // Each field is valid by itself, but the scalar no longer matches the public point.
         *wire.last_mut().unwrap() ^= 1;
-        assert!(KeypairData::decode(&mut wire.as_slice()).is_err());
+        let mut decoder = ssh_encoding::Decoder::new(wire.as_slice()).unwrap();
+        assert!(KeypairData::decode(&mut decoder).is_err());
     }
 
     #[test]
@@ -210,16 +220,17 @@ Dhe8xNMo+A==
              304402207d2bf2a3054b49025a01be93ffae0b3c9465a44781afb8ff6bc9bd198d0d4eaa
              02200abda90e8b5ac9d5ae7a75eb02c2a0fedfbe24ed971006f257e5f08fe22d1be5"
         );
-        let signature = Signature::decode(&mut openssl_signature.as_slice()).unwrap();
+        let mut sig_decoder = ssh_encoding::Decoder::new(openssl_signature.as_slice()).unwrap();
+        let signature = Signature::decode(&mut sig_decoder).unwrap();
         Verifier::verify(&public, message, &signature).unwrap();
         assert!(Verifier::verify(&public, b"other message", &signature).is_err());
 
         let key = PrivateKeyWithHashAlg::new(Arc::new(key), None);
         let wire = sign_with_hash_alg(&key, message).unwrap();
-        let mut reader = wire.as_slice();
+        let mut reader = ssh_encoding::Decoder::new(wire.as_slice()).unwrap();
         assert_eq!(Vec::<u8>::decode(&mut reader).unwrap().as_slice(), b"sm2");
         let der = Vec::<u8>::decode(&mut reader).unwrap();
-        assert!(reader.is_empty());
+        reader.ensure_finished().unwrap();
         let raw = ::sm2::dsa::Signature::from_der(&der).unwrap();
         let verifier = ::sm2::dsa::VerifyingKey::from_sec1_bytes(
             "1234567812345678",
@@ -227,7 +238,8 @@ Dhe8xNMo+A==
         )
         .unwrap();
         verifier.verify(message, &raw).unwrap();
-        let signature = Signature::decode(&mut wire.as_slice()).unwrap();
+        let mut wire_decoder = ssh_encoding::Decoder::new(wire.as_slice()).unwrap();
+        let signature = Signature::decode(&mut wire_decoder).unwrap();
         Verifier::verify(&public, message, &signature).unwrap();
         let mpints = hex!("00000001 01 00000001 02");
         assert!(Signature::new(Algorithm::Sm2, mpints.as_slice()).is_err());

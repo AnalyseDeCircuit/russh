@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use bytes::Bytes;
 use log::{debug, error, warn};
-use ssh_encoding::{Decode, Encode};
+use ssh_encoding::{Decode, Decoder, Encode};
 use ssh_key::{Algorithm, Certificate, Mpint, PublicKey, Signature};
 
 use super::IncomingSshPacket;
@@ -230,7 +230,7 @@ impl ClientKex {
                 }
 
                 #[allow(clippy::indexing_slicing)] // length checked
-                let mut r = &input.buffer[1..];
+                let mut r = Decoder::new(&input.buffer[1..])?;
 
                 let prime = Mpint::decode(&mut r)?;
                 let generator = Mpint::decode(&mut r)?;
@@ -299,7 +299,7 @@ impl ClientKex {
                 }
 
                 #[allow(clippy::indexing_slicing)] // length checked
-                let r = &mut &input.buffer[1..];
+                let r = &mut Decoder::new(&input.buffer[1..])?;
 
                 // The raw blob is kept as well as the parsed key. It is what
                 // goes into the exchange hash below: for a certificate the
@@ -310,7 +310,12 @@ impl ClientKex {
                 let server_host_key_blob = Bytes::decode(r)?;
                 let server_host_certificate = if names.host_key_is_certificate {
                     crate::keys::key::check_cert_nesting(&server_host_key_blob)?;
-                    Some(Certificate::from_bytes(&server_host_key_blob)?)
+                    let certificate = Certificate::from_bytes(&server_host_key_blob)?;
+                    if !certificate.cert_type().is_host() {
+                        debug!("server presented a non-host certificate as its host key");
+                        return Err(Error::UnknownKey);
+                    }
+                    Some(certificate)
                 } else {
                     None
                 };
@@ -348,7 +353,9 @@ impl ClientKex {
                 })?;
 
                 let signature_blob = Bytes::decode(r)?;
-                let signature = decode_server_signature(&signature_blob)?;
+                let mut signature_reader = Decoder::new(&signature_blob[..])?;
+                let signature = Signature::decode(&mut signature_reader)?;
+                ensure_end(&signature_reader)?;
                 ensure_end(r)?;
 
                 if !matches_negotiated_host_key_algorithm(&names.key, &server_host_key, &signature)
@@ -426,7 +433,7 @@ impl ClientKex {
                 }
 
                 #[allow(clippy::indexing_slicing, reason = "length checked")]
-                let r = &input.buffer[1..];
+                let r = Decoder::new(&input.buffer[1..])?;
                 ensure_end(&r)?;
 
                 Ok(KexProgress::Done {
@@ -437,114 +444,6 @@ impl ClientKex {
                 })
             }
         }
-    }
-}
-
-fn decode_server_signature(blob: &[u8]) -> Result<Signature, Error> {
-    let mut reader = blob;
-    let algorithm = ssh_key::Algorithm::decode(&mut reader)?;
-    if !matches!(algorithm, ssh_key::Algorithm::Ecdsa { .. }) {
-        let mut reader = blob;
-        let signature = Signature::decode(&mut reader)?;
-        ensure_end(&reader)?;
-        return Ok(signature);
-    }
-
-    // Older Huawei VRP peers pad ECDSA scalars with redundant zero bytes.
-    // Normalize only these wire integers, never the host key or exchange
-    // transcript. Signature::new still enforces curve sizes, and the caller
-    // verifies the resulting signature against the original exchange hash.
-    let data = Bytes::decode(&mut reader)?;
-    ensure_end(&reader)?;
-    let mut reader = data.as_ref();
-    let mut normalized = Vec::new();
-    for _ in 0..2 {
-        let scalar = Bytes::decode(&mut reader)?;
-        if scalar.first().is_some_and(|byte| byte & 0x80 != 0) {
-            return Err(ssh_key::Error::FormatEncoding.into());
-        }
-        Mpint::from_positive_bytes(&scalar).encode(&mut normalized)?;
-    }
-    ensure_end(&reader)?;
-    Ok(Signature::new(algorithm, normalized)?)
-}
-
-#[cfg(test)]
-mod server_signature_tests {
-    use super::*;
-    use hex_literal::hex;
-    use signature::{Signer, Verifier};
-    use ssh_key::{Algorithm, EcdsaCurve, PrivateKey};
-
-    fn wire_signature(r: &[u8], s: &[u8]) -> Vec<u8> {
-        let mut data = Vec::new();
-        r.encode(&mut data).unwrap();
-        s.encode(&mut data).unwrap();
-        let mut blob = Vec::new();
-        Algorithm::Ecdsa {
-            curve: EcdsaCurve::NistP256,
-        }
-        .encode(&mut blob)
-        .unwrap();
-        data.encode(&mut blob).unwrap();
-        blob
-    }
-
-    #[test]
-    fn captured_huawei_ecdsa_signature_decodes_to_the_same_scalars() {
-        let r = hex!("003b14e93b3c004e5ed3ed20ea784e324e3412544b3e70067610a75400a1b58551");
-        let s = hex!("0000dae41a520e9c1843d1302626f0c38c8a7b979e4510da0e9ff4331718aa8b2985");
-        let signature = decode_server_signature(&wire_signature(&r, &s)).unwrap();
-        let expected = wire_signature(&r[1..], &s[1..]);
-        assert_eq!(
-            signature,
-            Signature::decode(&mut expected.as_slice()).unwrap()
-        );
-    }
-
-    #[test]
-    fn padded_signature_still_requires_a_valid_signature_for_the_exchange() {
-        let key = PrivateKey::random(
-            &mut rand::rng(),
-            Algorithm::Ecdsa {
-                curve: EcdsaCurve::NistP256,
-            },
-        )
-        .unwrap();
-        let message = b"synthetic SSH exchange hash";
-        let signature: Signature = key.try_sign(message).unwrap();
-        let mut data = signature.as_bytes();
-        let mut r = vec![0, 0];
-        r.extend(Vec::<u8>::decode(&mut data).unwrap());
-        let mut s = vec![0, 0];
-        s.extend(Vec::<u8>::decode(&mut data).unwrap());
-        let signature = decode_server_signature(&wire_signature(&r, &s)).unwrap();
-        Verifier::verify(key.public_key(), message, &signature).unwrap();
-        assert!(
-            Verifier::verify(key.public_key(), b"different exchange hash", &signature).is_err()
-        );
-    }
-
-    #[test]
-    fn negative_oversized_and_trailing_signature_data_are_rejected() {
-        for (r, s) in [(vec![0x80], vec![1]), (vec![1; 33], vec![1])] {
-            assert!(decode_server_signature(&wire_signature(&r, &s)).is_err());
-        }
-        let mut blob = wire_signature(&[1], &[1]);
-        blob.push(0);
-        assert!(decode_server_signature(&blob).is_err());
-        let mut data = Vec::new();
-        [1u8].as_slice().encode(&mut data).unwrap();
-        [1u8].as_slice().encode(&mut data).unwrap();
-        data.push(0);
-        let mut blob = Vec::new();
-        Algorithm::Ecdsa {
-            curve: EcdsaCurve::NistP256,
-        }
-        .encode(&mut blob)
-        .unwrap();
-        data.encode(&mut blob).unwrap();
-        assert!(decode_server_signature(&blob).is_err());
     }
 }
 
@@ -563,7 +462,8 @@ fn compute_keys(
     let c = kex.compute_keys(
         session_id_ref,
         &hash,
-        names.cipher,
+        names.server_cipher,
+        names.client_cipher,
         names.server_mac,
         names.client_mac,
         false,
@@ -591,7 +491,7 @@ fn compute_keys(
 }
 
 pub(crate) fn check_server_host_key_length(server_host_key: &PublicKey) -> Result<(), Error> {
-    #[cfg(feature = "rsa")]
+    #[cfg(feature = "key-rsa")]
     if let ssh_key::public::KeyData::Rsa(rsa_key) = server_host_key.key_data() {
         // Compute exact modulus bit width (matching rsa::PublicKey::new's
         // bit_width_vartime check rather than ssh_key's byte-aligned key_size)
@@ -599,10 +499,10 @@ pub(crate) fn check_server_host_key_length(server_host_key: &PublicKey) -> Resul
         // instead of being collapsed into Error::WrongServerSig.
         let bits = rsa_key
             .n()
-            .as_positive_bytes()
-            .and_then(|bytes| {
-                let (&first, rest) = bytes.split_first()?;
-                Some((u8::BITS as usize - first.leading_zeros() as usize) + rest.len() * 8)
+            .as_bytes()
+            .split_first()
+            .map(|(&first, rest)| {
+                (u8::BITS as usize - first.leading_zeros() as usize) + rest.len() * 8
             })
             .unwrap_or(0);
         let min_bits = rsa::PublicKey::MIN_SIZE;
@@ -615,9 +515,37 @@ pub(crate) fn check_server_host_key_length(server_host_key: &PublicKey) -> Resul
             });
         }
     }
-    #[cfg(not(feature = "rsa"))]
+    #[cfg(not(feature = "key-rsa"))]
     let _ = server_host_key;
     Ok(())
+}
+
+#[cfg(test)]
+mod ecdsa_signature_padding_tests {
+    use ssh_encoding::{Decode, Decoder, Encode};
+    use ssh_key::Signature;
+
+    // Some servers (Huawei VRP among them) pad ECDSA signature scalars with
+    // leading zeros. OpenSSH accepts that, and so must we.
+    #[test]
+    fn accepts_zero_padded_scalars() {
+        let mut scalars = Vec::new();
+        [[0, 0, 0].as_slice(), &[0x42; 65]]
+            .concat()
+            .encode(&mut scalars)
+            .unwrap();
+        [[0, 0].as_slice(), &[0x80; 66]]
+            .concat()
+            .encode(&mut scalars)
+            .unwrap();
+        let mut blob = Vec::new();
+        "ecdsa-sha2-nistp521".encode(&mut blob).unwrap();
+        scalars.encode(&mut blob).unwrap();
+
+        let mut r = Decoder::new(blob.as_slice()).unwrap();
+        Signature::decode(&mut r).unwrap();
+        r.ensure_finished().unwrap();
+    }
 }
 
 #[cfg(test)]
@@ -659,7 +587,7 @@ mod negotiated_host_key_algorithm_tests {
         }
     }
 
-    #[cfg(feature = "rsa")]
+    #[cfg(feature = "key-rsa")]
     #[test]
     fn rejects_an_rsa_signature_with_another_hash() {
         let key = PrivateKey::random(&mut rand::rng(), Algorithm::Rsa { hash: None }).unwrap();
@@ -692,7 +620,7 @@ mod negotiated_host_key_algorithm_tests {
         ));
     }
 
-    #[cfg(feature = "rsa")]
+    #[cfg(feature = "key-rsa")]
     #[test]
     fn rejects_undersized_rsa_host_keys_with_invalid_key_length() {
         use ssh_key::{Mpint, PublicKey, public::RsaPublicKey};
@@ -704,8 +632,8 @@ mod negotiated_host_key_algorithm_tests {
         let key_1000 = PublicKey::new(
             ssh_key::public::KeyData::Rsa(
                 RsaPublicKey::new(
-                    Mpint::from_positive_bytes(&[0x01, 0x00, 0x01]),
-                    Mpint::from_positive_bytes(&n_1000),
+                    Mpint::from_bytes(&[0x01, 0x00, 0x01]).unwrap(),
+                    Mpint::from_bytes(&n_1000).unwrap(),
                 )
                 .unwrap(),
             ),
@@ -727,8 +655,8 @@ mod negotiated_host_key_algorithm_tests {
         let key_1023 = PublicKey::new(
             ssh_key::public::KeyData::Rsa(
                 RsaPublicKey::new(
-                    Mpint::from_positive_bytes(&[0x01, 0x00, 0x01]),
-                    Mpint::from_positive_bytes(&n_1023),
+                    Mpint::from_bytes(&[0x01, 0x00, 0x01]).unwrap(),
+                    Mpint::from_bytes(&n_1023).unwrap(),
                 )
                 .unwrap(),
             ),
@@ -750,8 +678,8 @@ mod negotiated_host_key_algorithm_tests {
         let key_1024 = PublicKey::new(
             ssh_key::public::KeyData::Rsa(
                 RsaPublicKey::new(
-                    Mpint::from_positive_bytes(&[0x01, 0x00, 0x01]),
-                    Mpint::from_positive_bytes(&n_1024),
+                    Mpint::from_bytes(&[0x01, 0x00, 0x01]).unwrap(),
+                    Mpint::from_bytes(&n_1024).unwrap(),
                 )
                 .unwrap(),
             ),

@@ -13,11 +13,11 @@ pub fn decode_pkcs5(
     enc: Encryption,
 ) -> Result<PrivateKey, Error> {
     let decrypted = decrypt_legacy_pem(secret, password, enc)?;
-    #[cfg(feature = "rsa")]
+    #[cfg(feature = "key-rsa")]
     {
         super::decode_rsa_pkcs1_der(&decrypted).map(Into::into)
     }
-    #[cfg(not(feature = "rsa"))]
+    #[cfg(not(feature = "key-rsa"))]
     {
         let _ = decrypted;
         Err(Error::UnsupportedKeyType {
