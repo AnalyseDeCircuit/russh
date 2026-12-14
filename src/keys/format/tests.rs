@@ -98,6 +98,174 @@ fn test_ec_malformed_der_returns_error() {
     assert!(result.is_err(), "Should fail on truncated key");
 }
 
+#[cfg(all(feature = "key-encryption", feature = "key-rsa"))]
+mod legacy_pem {
+    use crate::keys::{Error, decode_secret_key};
+
+    // One disposable RSA key exported by OpenSSL 3 with rsa -traditional.
+    // Fixed inputs keep the tests independent of the reader's KDF and cipher code.
+    const AES128: &str = "-----BEGIN RSA PRIVATE KEY-----
+Proc-Type: 4,ENCRYPTED
+DEK-Info: AES-128-CBC,9960F4F3EE80C72518B74DD33728A3FD
+
+/nhrUyhwPuRLMPRm509/kwvKXiol2wQLtddsr2jBNbX0sFo/iFET6ct12lNBYx0k
+f7sPRf0B/VPP6gkKyIn4mqSaLWfgH5o8BjEQ0F13vvRpPcmTf4Btt6wmvSHH7MXF
+3ET6B9wq73OAKh8FAioOXY1DlBOtvBzlai7bE0PpcDVEAM8vWM5Kd2rgSda1QCTC
+oZnGnUk5yMu45CLCcXVvfrrRhEBjvwzlEHie+nUWVPa1I/9ARmrXArG+YA6qJq2l
+FivfIJN1Q2FFd2S823l7//EnpV0mzAsSYQFBii/8hhdzAc6RAmpOTmnyQQpKN/hn
+qpPYcN9AmI483WQ1GdRWFJ7QuEmvyp01jdJnN09TEtDki6Fvaf1JUjuKWgaYoEnc
+7kgh7qQLswlr6Am8TDCBUBiZzORQCbChUob+kDDj5L943ReTJejH2gFNqsyJeg43
+XFV1Tjb7qkGGHFdKV/4TkP6buM8oPraqRIWdBnIQlM8bfWmnghJyOlZmHo2bLXWZ
+8mY7LgzzlB7ADaST3V9c0ULfn/ZVKBw2tRJTOh+jnTRb9/I/qnvBXU/E5tgmOPcB
+wmg5cdhPTm7+uymHkZHu5X8CWCYXE0mb0di7bJfuGjs6xq+6F1OFU+/s+clfwZ5w
+QX2b975sd7BfCh+zjxcp+Eece+n2aZO6z95Yr+jHDIOXnPeHMlsl1GaFgBxhNZur
+KTj2VNibioY370wE1iqsKFOjurK+xWkNH7602nsTaDsl2O4OPrz2hapZDJh66jjm
+sUWgKg4h3Mrk5iaQkVJqRDUq+67HfVw5f0mzvCQWUo+XPMA9PggSEDRG64wm8ps/
+-----END RSA PRIVATE KEY-----";
+
+    const AES192: &str = "-----BEGIN RSA PRIVATE KEY-----
+Proc-Type: 4,ENCRYPTED
+DEK-Info: AES-192-CBC,FBD2C5AC435AEA709C2A64E980C3CDFD
+
+jgbsiKdMuoIwNhNoXi4B0gB1v7ux0/ioBxSHoLGAx2XRY2jNQ0wId5IcWYvWBqS3
+hyBCRO3NltuR+Wj4KH4hAX+tW17NYYaoh3jwXZlW8arKrkTqV3kPXpYyoejXR8Zl
+FERR2DoFNzus7Xrd1e7Hs7M6c53BeDWZJsxaJ9KN7diaOhPm3O/6n0hT5NLGzH0N
+pPNMh+tXZhlEArhBft8LCMzHZzOMm04YbsE/Gbxby5N33vsuDYKCIkiQdbizYIh3
+QktUwDxpoHu0UJfuQb4+stSvFAE7JRS/u85EIMJdcJVB3FIu6znECbsLD1lCveX5
+qC+jLoXqPklLdeVG9O8wZU6+U5ryEdgunrqIDcNcD7PJDaVJSmldz4tyQ1zXmUvu
+MReNaebfQfae/D16PBoJotLg23AG3fVDOG3RsOS8FsoEvjgkUxH0DCEVHfMnOQw5
+d8M95fAXn1+v+koEwf3YydF3bQXVFJO9oPCgaMPnrIILMsGW6IeufIVuS5KFB/ky
+qD/ndeUCitWcaRy6S6ExkYGolh5fEhA3O5sA0EkLSDmCZAqQeO4EPl4z2zyPeK/r
+vusGG7RLWdF+XxHSuYb3dWmz+m0RkxhimJGy9GgXUKo5qBXgAVsuVjR1YsY9Xojr
+urBdoxTH0xQkJw853x8X3OL+YMJqPwdwXotikGV/qCVR3lndhJnNla1iOgjBpdCP
+oBUhTwc4jm6/+KcIWz+9XoSbtgdKahPD57Lnm/GJiUXRumw4BwyqkENOTSCakjwl
+fUVIS/WnjDIYv4mc8mvbc+cLT9NBvWMO2IYnM3g9+TTzYDFl3NCTJBJv2qq6mITq
+-----END RSA PRIVATE KEY-----";
+
+    const AES256: &str = "-----BEGIN RSA PRIVATE KEY-----
+Proc-Type: 4,ENCRYPTED
+DEK-Info: AES-256-CBC,767BF9B36A66AAC029DF0570157F620C
+
+2XjcA78pmayXdfvkT7Q2Nns4EiN9qwvVTP94TN+SdIMF18LDYJaG2lg2oHs8FcyJ
+cT187MrLBZw6ABixi2x1YA4inyxbZh4cFFIwpKgI0PK8MSPVUcIFW4VutgilOl5h
+POV/ODryMstC33B4H8lZEGsqoKg6a7vCENsf8LPZJ7ezoFrvY+m2hv1BpkUGFtJg
+isHOhXajeZ+HjcwaSSL09jYrPNffjBjwL7miAbJMkEV6qxQ0uG/YtVjAsHpeKggZ
+0CWNFMDGy7bysJrFpGhN+JnKEAYvUIGQK/ivPzqjy/Pv8zUGEw0Rn/42iOrc4JO1
+KRSyxZClR9ryh3lAseHgFESAFxL8ZOcWigZAqDB3pNOK0RpViCMm7pt/HUkaL9Sw
++NmPadw7W24y7lNbdmIxPOrkghBD9l9KFK5DT81WqNIrx/05sz8MCe+pqT1Pxhnm
++pZgFEQH5a0bfiJ/m6N8wFu4GW7js6H/MNaZOgqY1SoVI5RkPLVemruJ2uuv9l+S
+8BvMx9Ii5mGJNoBpezesP+13GfoKN7/zubHddMCTowGiEl4kCShuVJoXjbWS9UtT
+uC6UravPRe5WSFVmf0FhzScOLsBKF8NHoqejJr4Y0VkCz77SDDq/IwzmUrLXLEHa
+nY7AxB2V0UCgcXBHvWeqIj2+Ny1q49WFEytq+Ixz4epeYoFM69wIFYLKIAXbqtR2
+eQItDJXWhy5OC+2raJnT4qVU6S1onl9Ex48/jnkZZqVrCTAmH/iQlTk3YeHPCnXa
+6ndI7Ky1D/CqO8743iU8VyqPL24W+432Wmmmpiwui/A27o0eCPFDfvAA/ypK5D9a
+-----END RSA PRIVATE KEY-----";
+
+    #[cfg(feature = "cipher-3des")]
+    const TDES: &str = "-----BEGIN RSA PRIVATE KEY-----
+Proc-Type: 4,ENCRYPTED
+DEK-Info: DES-EDE3-CBC,F041EFDCDC60E0C8
+
+8NVBR5wSioJKmG+25qcqT+XK7Z2d42nt93a6cqTrsP/Q6w60SzLjUScQWIWnRYCS
+95/urptthnDk5uuByAp1CJOw5bKiAovMku0MUI0+t0WSgaC4owDLNi1cqfDH0W/l
+mD2l63h40IsyoM60FXH6ycXn+yCNmrW7QN96/gV0BuHsRVmywFb6tORa1peZMYGl
+W5nu4O+o9Uxy6ikLY+ZOdEng41+kObdpWBu8eS5A8wT+AXze1SYRP7R8ybvYlrcb
+w2yJe1ZbUkIGGA4/yu7Jzb0fD8fRCRtUA8Kar01btVQ5n6rozWHvjJh9yw1X8P0I
+Zw6t5CrOcvAT9GFzD9HLB90absjmSoAuvDAtFxHLSKbmcZu92G1S6RXF1kwYR+4A
+9Vdfg+/iJ5LWhlaGkTGvxQ/qIStRXX2KbQTB6qCyFCcQzX/x0xxwz5/Whuf18W+j
+0W3wDej2fdDvPVtMVDUIdRU62VhLIQT87AHGtbWKwdnLx5E0j4BTNAGMO9J1xAQh
+weKnnba6h220yr49URIQBvEsjCOvxwOkVlGTd5DVS6ZKXiVh50J2cgRel1x7oKIP
+0jQH2IKwZqrc/Qeb/wvNksKIG38zruvJi5naO4czsqRRwk0J12htnW5XA3DrVOfp
+TWiiDPSdBlge/bcbNEQLSouz71Vl4KfCq8KUHxoXtISNaIokaiS2X+Qp/Hc6Xojv
+gfo6lTalkfZklVKDLS8bQb1BBaNcG06AHhQkewSOFjNcnkIMK5LYuREuzuF1jVmC
+IvgqDTVuMn2Ybp4p5HH012EC7w7ZBiynOs1jC1q7BdYdKTUC57OqHQ==
+-----END RSA PRIVATE KEY-----";
+
+    #[test]
+    fn decrypts_openssl_rsa_keys() {
+        let password = Some("pem-test");
+        let expected = decode_secret_key(AES128, password).unwrap();
+        assert!(expected.algorithm().is_rsa());
+        for pem in [
+            AES128,
+            AES192,
+            AES256,
+            #[cfg(feature = "cipher-3des")]
+            TDES,
+        ] {
+            let crlf = pem.replace('\n', "\r\n");
+            assert_eq!(decode_secret_key(&crlf, password).unwrap(), expected);
+        }
+    }
+
+    #[test]
+    fn accepts_spaced_headers_and_markers() {
+        let pem = AES192
+            .replace("Proc-Type: 4,ENCRYPTED", " pRoC-tYpe : 4 , encrypted ")
+            .replace("DEK-Info: AES-192-CBC,", " dek-info : aes-192-cbc , ")
+            .replace("-----BEGIN", "  -----BEGIN")
+            .replace("-----END", "  -----END")
+            .replace("KEY-----", "KEY-----  ");
+        assert!(
+            decode_secret_key(&pem, Some("pem-test"))
+                .unwrap()
+                .algorithm()
+                .is_rsa()
+        );
+    }
+
+    #[test]
+    fn requires_the_correct_passphrase() {
+        assert!(decode_secret_key(AES256, Some("wrong")).is_err());
+        for pem in [
+            AES256.to_owned(),
+            AES256.replace("Proc-Type: 4,ENCRYPTED\n", ""),
+        ] {
+            assert!(matches!(
+                decode_secret_key(&pem, None),
+                Err(Error::KeyIsEncrypted)
+            ));
+        }
+    }
+
+    #[test]
+    fn proc_type_alone_never_reaches_der_decoding() {
+        for label in ["RSA PRIVATE KEY", "PRIVATE KEY"] {
+            let pem = format!(
+                "-----BEGIN {label}-----\r\n proc-type : 4 , Encrypted \r\n\r\nAAAA\r\n-----END {label}-----"
+            );
+            assert!(matches!(
+                decode_secret_key(&pem, None),
+                Err(Error::KeyIsEncrypted)
+            ));
+            assert!(matches!(
+                decode_secret_key(&pem, Some("pem-test")),
+                Err(Error::InvalidParameters)
+            ));
+        }
+    }
+
+    #[test]
+    fn unsupported_cipher_takes_precedence_over_missing_password() {
+        for cipher in [
+            "DES-CBC",
+            #[cfg(not(feature = "cipher-3des"))]
+            "DES-EDE3-CBC",
+        ] {
+            let pem = AES128.replace(
+                "AES-128-CBC,9960F4F3EE80C72518B74DD33728A3FD",
+                &format!("{cipher},0123456789ABCDEF"),
+            );
+            for password in [None, Some("pem-test")] {
+                assert!(matches!(
+                    decode_secret_key(&pem, password),
+                    Err(Error::UnsupportedKeyType { key_type_string, .. }) if key_type_string.contains(cipher)
+                ));
+            }
+        }
+    }
+}
+
 #[cfg(feature = "guomi")]
 mod sm2 {
     use std::sync::Arc;
