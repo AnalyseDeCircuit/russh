@@ -2,8 +2,8 @@
 
 This repository contains the SSH library used by
 [OxideTerm](https://github.com/AnalyseDeCircuit/oxideterm). It is based on
-[upstream russh](https://github.com/warp-tech/russh) 0.66.1 at commit
-`047b5ae8b3dfa49fa1d5dd4d01bf32c5aef8c57d` (Rust 1.89 or newer).
+[upstream russh](https://github.com/Eugeny/russh/releases/tag/v0.67.1) 0.67.1 at commit
+`44cdd087752f990b02e32ed6558c39050d3bc715` (Rust 1.89 or newer).
 
 The history was extracted from OxideTerm's `crates/russh` directory. Existing
 protocol, compatibility, transfer and secret-handling patches are retained;

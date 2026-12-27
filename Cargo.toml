@@ -1,6 +1,6 @@
 [package]
 name = "russh"
-version = "0.66.1"
+version = "0.67.1"
 description = "A client and server SSH library."
 authors = ["Pierre-Étienne Meunier <pe@pijul.org>"]
 edition = "2024"
@@ -74,7 +74,7 @@ rand = { version = "0.10", features = ["thread_rng"] }
 rand_core = "0.10.0"
 ring = { version = "0.17.14", optional = true }
 rsa = { version = "0.10", optional = true }
-russh-cryptovec = { version = "0.66.0", features = ["ssh-encoding"] }
+russh-cryptovec = { version = "0.66.2", features = ["ssh-encoding"] }
 russh-util = "0.66.0"
 salsa20 = { version = "0.11.0", optional = true }
 scrypt = { version = "0.12.0", optional = true }
@@ -93,8 +93,8 @@ sm3 = { version = "0.5.0", optional = true }
 sm4 = { version = "0.6.0", optional = true }
 sntrup-kem = { version = "=0.1.0-rc.0", features = ["force-scalar"], optional = true }
 spki = "0.8"
-ssh-encoding = { version = "=0.4.0-rc.2", features = ["bytes"] }
-ssh-key = { version = "=0.7.0-rc.13", features = ["ed25519"] }
+ssh-encoding = { version = "0.4.1", features = ["bytes"] }
+ssh-key = { version = "=0.7.0", features = ["ed25519"] }
 subtle = "2.4"
 thiserror = "2.0.18"
 tokio = { version = "1.17.0", features = ["io-util", "sync", "time"] }
@@ -234,6 +234,9 @@ _bench = ["dep:criterion"]
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 tokio = { version = "1.17.0", features = ["io-util", "rt", "time", "net"] }
 
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
 [target.'cfg(windows)'.dependencies]
 pageant = "0.2"
 
@@ -247,4 +250,4 @@ tokio-fd = "0.3"
 termion = "4"
 
 [patch.crates-io]
-ssh-key = { git = "https://github.com/AnalyseDeCircuit/SSH", rev = "b75c7a5de65e6a974af7cf06980266fce9d494b9" }
+ssh-key = { git = "https://github.com/AnalyseDeCircuit/SSH", rev = "269739ab40786ec2333a337ecc59b5ad4c215128" }

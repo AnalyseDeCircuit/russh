@@ -7,15 +7,33 @@ secret-handling patch listed below.
 
 ## Exact Upstream Baseline
 
-The current fork is based on russh `0.66.1`, upstream commit
-`047b5ae8b3dfa49fa1d5dd4d01bf32c5aef8c57d`. The same commit is recorded in
-`.cargo_vcs_info.json`. The baseline is the upstream 0.66.1 release.
+The current fork is based on russh `0.67.1`, upstream commit
+`44cdd087752f990b02e32ed6558c39050d3bc715` (the `russh/` subtree).
+The same commit is recorded in `.cargo_vcs_info.json`.
 
 Do not use a nearby tag, crates.io archive, or current upstream `main` as the
 comparison base. Before upgrading, diff this directory against that exact
 commit, then classify each remaining difference using the sections below.
 
-## Audited Diff Snapshot
+## 0.67.1 upgrade
+
+The port starts from the 0.66.1 fork at `d35ab25` and the corresponding
+upstream baseline `047b5ae8b3dfa49fa1d5dd4d01bf32c5aef8c57d`.
+Upstream owns read-paced window accounting, channel admission and limits,
+host-key continuity on rekey, GSSAPI reply sequencing, compression stream-end
+rejection and server request filtering. Keep the upstream default channel
+limit and do not re-enable fixed DH groups 15–18 by default.
+
+The old client-only `ReceiveState`, priority wakeups, and deferred queue have
+been removed. The client delivers directly into the upstream FIFO without
+awaiting a free slot on the shared SSH loop. Ordinary packets keep their
+owned bytes. Past capacity, consecutive data of the same kind coalesces up
+to the packet size in zeroizing buffers; the receive window bounds bytes.
+Control overflow is bounded separately, with room for exit status, EOF and
+close even when the channel has one slot. Dropping a receiver releases the
+backlog immediately. Only the upstream read events return window credit.
+
+## Historical diff snapshots
 
 The 2026-10-28 upgrade compares the fork at
 `df41ee42819999db363e67309bbde0955a43e693` with the exact 0.63.0 and 0.65.0
@@ -162,16 +180,11 @@ Keep these patches when updating russh:
 
 ### Dependency Compatibility
 
-- `Cargo.toml.orig` and the normalized `Cargo.toml`
-  - The attempted stable 0.63.0 dependency set conflicts with IronRDP's exact
-    RustCrypto family during workspace resolution. Keep the demonstrated
-    compatible versions for `curve25519-dalek`, `ecdsa`, `ed25519-dalek`,
-    `p256`, `p384`, `p521`, and `ssh-key` until IronRDP moves to a compatible
-    family. Do not add further overrides without a resolver error.
-  - Keep workspace `ssh-encoding` on the stable 0.3 release required by russh
-    0.65.0 and `russh-cryptovec` 0.62.0.
-  - Use upstream `num-bigint` 0.5 instead of `internal-russh-num-bigint`.
-    Require Pageant 0.2.4 or newer; both lockfiles select 0.2.5.
+Keep `Cargo.toml.orig` as the unmodified upstream package manifest.
+The standalone manifest uses `russh-cryptovec` 0.66.2, stable `ssh-encoding`
+0.4.1 or newer within 0.4, and `ssh-key` 0.7.0 with opt-in Guomi support.
+The standalone and OxideTerm workspace roots both patch `ssh-key` to
+`269739ab40786ec2333a337ecc59b5ad4c215128`; Cargo ignores patches in dependencies.
 
 ### Secret Handling
 
@@ -213,8 +226,7 @@ Keep these patches when updating russh:
 
 ## Current Fork File Inventory
 
-These paths classify the tracked behavior diff against the official 0.65.0
-crate:
+These paths classify the tracked behavior diff against upstream 0.67.1:
 
 | Paths | Vendor behavior |
 | --- | --- |
@@ -223,11 +235,14 @@ crate:
 | `src/auth.rs` | Zeroizes passwords and GSSAPI values and redacts auth diagnostics. |
 | `src/client/mod.rs`, `src/client/encrypted.rs` | Zeroizes queued keyboard-interactive and GSSAPI data, redacts internal replies/messages (including new global-request payloads), and integrates client receive flow control. RSA SHA-2 certificate encoding now uses the upstream implementation. |
 | `src/kex/dh/groups.rs`, `src/kex/dh/mod.rs` | Redacts DH private state and zeroizes encoded shared-secret material. |
-| `src/kex/hybrid_sntrup761.rs`, `src/kex/mod.rs`, `tests/test_sntrup_kex.rs` | Implements both OpenSSH sntrup names with clamped X25519, low-order rejection, handshake tests, and malformed-input coverage. |
+| `src/kex/hybrid_sntrup.rs`, `src/kex/mod.rs`, `tests/test_sntrup_kex.rs` | Retains both sntrup names, secret cleanup, handshake and malformed-input coverage. |
+| `src/kex/sm2.rs`, `src/cipher/`, `src/mac/mod.rs`, `src/keys/key.rs` | Opt-in openEuler SM2, SM3 and SM4 support and legacy negotiation. |
+| `src/client/kex.rs`, `src/lib_inner.rs` | RSA host-key length diagnostics and compatibility with padded ECDSA signatures. |
+| `src/keys/format/` | Read-only legacy PEM decryption and format regression tests. |
 | `src/negotiation.rs` | Adds sntrup, NIST ECDH fallbacks, AES-128-GCM, and the separate legacy profile; updates the upstream unknown-KEX fixture now that sntrup is implemented. |
 | `src/keys/mod.rs` | Zeroizes private-key file contents after parsing. |
-| `src/channels/channel_stream.rs`, `src/channels/io/tx.rs`, `src/channels/mod.rs`, `src/lib_inner.rs` | Adds owned stream halves and an owned `Bytes` send path on top of 0.65.0 channel backpressure. These paths also own the redacted X11 cookie wrapper. |
-| `src/channels/receive.rs`, `src/channels/channel_ref.rs`, `src/channels/io/rx.rs`, `src/server/session.rs`, `tests/test_backpressure.rs` | Bounded deferred client delivery, consumer-driven credit, close ordering, and server-side initialization without client credit hooks. |
+| `src/channels/channel_stream.rs`, `src/channels/io/tx.rs`, `src/channels/mod.rs`, `src/lib_inner.rs` | Adds owned stream halves, an owned `Bytes` send path, and the redacted X11 cookie wrapper. |
+| `src/channels/queue.rs`, `src/client/encrypted.rs`, `tests/test_backpressure.rs` | Nonblocking client delivery, ordered control messages, reader-drop cleanup and exact-byte pressure tests. |
 | `src/channels/benchmark.rs`, `benches/sftp_transport.rs` | Measures borrowed writes against the owned SFTP transport path. |
 | `src/server/encrypted.rs` | Keeps decoded X11 cookies zeroizing while passing them to the handler. |
 | `src/session.rs`, `src/sshbuffer.rs` | Redacts and wipes outgoing plaintext packet queues, compressed packet scratch, failure paths, and drop paths. |
@@ -276,7 +291,7 @@ Mechanical cleanups such as replacing `cloned()` with `copied()` or removing
 unnecessary clones are not vendor contracts. Re-evaluate those normally during
 an upstream rebase instead of preserving them as mandatory patches.
 
-## Client Receive Flow Control (2026-09-27)
+## Historical client receive flow control (superseded by 0.67.1)
 
 - `src/channels/receive.rs`, `channel_ref.rs`, `mod.rs`, and `io/rx.rs`
   defer delivery without awaiting a full channel mailbox. Unread data remains
@@ -311,6 +326,13 @@ resolved Git dependency after updating their lockfile. No throughput benchmark
 was run for this patch.
 
 ## Verification
+
+### 0.67.1 validation (macOS)
+
+With `guomi,des,dsa,kex-sntrup` enabled, 294 library tests and 52 integration
+tests passed. The ignored DH timing test was not run. The examples compiled.
+After adding immediate release of queued data on reader drop, the five queue
+tests and eight read-paced window and backpressure tests passed.
 
 ### 0.65.0 validation (2026-10-28, macOS ARM64)
 
@@ -400,8 +422,8 @@ actual SSH wire algorithm name and signature packet shape.
 
 When updating russh:
 
-1. Diff the current tree against upstream commit
-   `183a22e8f8f490fa09b6eb7bd044ef99d8c4414f` and its exact crates.io package.
+1. Diff the current tree against the exact upstream commit recorded in
+   `.cargo_vcs_info.json` and its corresponding crates.io package.
 2. Import the proposed release as a clean baseline and update
    `.cargo_vcs_info.json`; do not replay raw hunks before checking for upstream
    equivalents.
